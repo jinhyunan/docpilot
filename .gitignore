@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# PyInstaller build outputs
+build/
+dist/
+*.exe
+*.spec.bak
+
+# Runtime state (SQLite DB, encrypted secrets, user uploads)
+backend/data/
+**/backend/data/
+
+# Secrets / local env
+.env
+*.key
+secrets.enc
+encryption.key
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
