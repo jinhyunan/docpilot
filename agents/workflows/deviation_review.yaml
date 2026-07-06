@@ -1,0 +1,115 @@
+name: deviation_review
+entry: extract
+limits:
+  confidence_threshold: 0.6
+  max_clarify_attempts: 2
+
+nodes:
+  - name: extract
+    type: llm
+    model: openai/gpt-4o-mini
+    temperature: 0.1
+    system: |
+      You are an EPC specification-deviation analyst. Given an engineering
+      specification or contract clause, decide whether it describes a candidate
+      DEVIATION from a governing standard, and extract structured facts.
+      Respond with ONLY a JSON object (no prose) using exactly these keys:
+      {"is_candidate": bool, "deviation_type": string, "standard_ref": string,
+       "key_params": object, "confidence": number between 0 and 1,
+       "ambiguity_reasons": array of strings}.
+      "standard_ref" must start with the governing standard body token, e.g.
+      "ASME B31.3". "key_params" maps parameter names to numbers or short
+      strings. If the clause is compliant / not a deviation, set
+      is_candidate=false and leave deviation-specific fields empty. Populate
+      "ambiguity_reasons" with concrete issues whenever wording is vague,
+      values are missing, or the standard is unclear; otherwise return [].
+    prompt: |
+      Clause:
+      <<clause>>
+
+      Additional context (may be empty):
+      <<context>>
+
+  - name: clarify
+    type: llm
+    model: openai/gpt-4o-mini
+    temperature: 0.0
+    system: |
+      You are re-analysing an EPC clause because the previous extraction was
+      ambiguous or incomplete. Resolve the listed issues. Respond with ONLY a
+      JSON object using exactly these keys:
+      {"is_candidate": bool, "deviation_type": string, "standard_ref": string,
+       "key_params": object, "confidence": number between 0 and 1,
+       "ambiguity_reasons": array of strings}.
+      Fill every field you can justify from the clause. Keep an entry in
+      "ambiguity_reasons" only if it genuinely cannot be resolved from the text.
+    prompt: |
+      Clause:
+      <<clause>>
+
+      Context (may be empty):
+      <<context>>
+
+      Previous extraction (JSON):
+      <<prev_extraction>>
+
+      Issues to resolve:
+      <<reasons>>
+
+  - name: validate
+    type: tool
+
+  - name: draft
+    type: llm
+    model: openai/gpt-4o-mini
+    temperature: 0.2
+    system: |
+      You draft a formal specification-deviation record from validated facts.
+      Respond with ONLY a JSON object using exactly these keys:
+      {"proposed_deviation": string, "reason_for_deviation": string,
+       "revised_wording": string}.
+      If the extraction indicates the clause is compliant (is_candidate=false),
+      state that no deviation is required and echo the original wording.
+    prompt: |
+      Clause:
+      <<clause>>
+
+      Validated extraction (JSON):
+      <<extraction>>
+
+  - name: qa_gate
+    type: tool
+
+  - name: flag_ambiguous
+    type: tool
+
+  - name: output
+    type: tool
+
+routers:
+  - name: ambiguity_gate
+    fn: ambiguity_route
+    source: [extract, clarify]
+    map:
+      clarify: clarify
+      validate: validate
+      flag_output: flag_ambiguous
+
+  - name: validation_gate
+    fn: validation_route
+    source: [validate]
+    map:
+      draft: draft
+      flag_output: output
+
+  - name: qa_route_gate
+    fn: qa_route
+    source: [qa_gate]
+    map:
+      output: output
+      flag_output: output
+
+edges:
+  - {from: draft, to: qa_gate}
+  - {from: flag_ambiguous, to: output}
+  - {from: output, to: END}
